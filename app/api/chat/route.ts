@@ -2,6 +2,7 @@ import { model, defaultModel } from "@/ai/providers";
 import { weatherTool, kairosSearchTool } from "@/ai/tools";
 import { convertToModelMessages, stepCountIs, streamText, UIMessage } from "ai";
 import { upsertSession } from "@/lib/manibot-session";
+import { readContinuityBlock, recordManiExchange } from "@/lib/one-continuity";
 import type { ManiMessage } from "@/lib/manibot-session";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -106,9 +107,11 @@ export async function POST(req: NextRequest) {
   const modelId = defaultModel;
 
   try {
+    const continuity = await readContinuityBlock({ excludeSessionId: resolvedSessionId });
+
     const result = streamText({
       model: model.languageModel(modelId),
-      system: `${SYSTEM_PROMPT}\n\nRuntime metadata supplied by the application:\nHarness: Manibot (Manitec custom Next.js app).\nProvider: Groq.\nConfigured model ID: ${modelId}.\nExact underlying model revision: not supplied; leave model_version blank when asked.\nTools exposed to this chat: getWeather and kairosSearch. Availability does not prove a connection has been tested.\nConversation persistence is handled by the application; it is not a general-purpose database tool. Do not infer other connections from project descriptions.`,
+      system: `${SYSTEM_PROMPT}\n\nRuntime metadata supplied by the application:\nHarness: Manibot (Manitec custom Next.js app).\nProvider: Groq.\nConfigured model ID: ${modelId}.\nExact underlying model revision: not supplied; leave model_version blank when asked.\nTools exposed to this chat: getWeather and kairosSearch. Availability does not prove a connection has been tested.\nConversation persistence is handled by the application; it is not a general-purpose database tool. Do not infer other connections from project descriptions.${continuity ? `\n\n${continuity}` : ""}`,
       messages: await convertToModelMessages(messages),
       stopWhen: stepCountIs(5),
       tools: { getWeather: weatherTool, kairosSearch: kairosSearchTool },
@@ -126,6 +129,11 @@ export async function POST(req: NextRequest) {
             { id: nanoid(), role: "assistant" as const, content: text, createdAt: Date.now() },
           ];
           await upsertSession(resolvedSessionId, deriveTitle(messages), persisted);
+          const lastUser = [...messages].reverse().find((m) => m.role === "user");
+          const userText = lastUser ? extractMessageText(lastUser) : "";
+          if (userText && text) {
+            await recordManiExchange({ sessionId: resolvedSessionId, user: userText, assistant: text });
+          }
         } catch (err) {
           console.error("[manibot] onFinish Firestore write failed:", err);
         }
