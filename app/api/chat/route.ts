@@ -3,6 +3,7 @@ import { weatherTool, kairosSearchTool } from "@/ai/tools";
 import { convertToModelMessages, stepCountIs, streamText, UIMessage } from "ai";
 import { upsertSession } from "@/lib/manibot-session";
 import { readContinuityBlock, recordManiExchange } from "@/lib/one-continuity";
+import { AUTH_COOKIE, isOwnerAuth } from "@/lib/one-owner";
 import type { ManiMessage } from "@/lib/manibot-session";
 import { nanoid } from "nanoid";
 import fs from "fs";
@@ -105,9 +106,14 @@ export async function POST(req: NextRequest) {
   const { messages, sessionId }: { messages: UIMessage[]; sessionId?: string } = await req.json();
   const resolvedSessionId = sessionId ?? nanoid();
   const modelId = defaultModel;
+  // Shared ONE continuity is for Joe's own chats only. Other users stay in
+  // manibot_sessions and never read or write one-continuity.
+  const isOwner = isOwnerAuth(req.cookies.get(AUTH_COOKIE)?.value);
 
   try {
-    const continuity = await readContinuityBlock({ excludeSessionId: resolvedSessionId });
+    const continuity = isOwner
+      ? await readContinuityBlock({ excludeSessionId: resolvedSessionId })
+      : "";
 
     const result = streamText({
       model: model.languageModel(modelId),
@@ -131,8 +137,13 @@ export async function POST(req: NextRequest) {
           await upsertSession(resolvedSessionId, deriveTitle(messages), persisted);
           const lastUser = [...messages].reverse().find((m) => m.role === "user");
           const userText = lastUser ? extractMessageText(lastUser) : "";
-          if (userText && text) {
-            await recordManiExchange({ sessionId: resolvedSessionId, user: userText, assistant: text });
+          if (isOwner && userText && text) {
+            await recordManiExchange({
+              sessionId: resolvedSessionId,
+              user: userText,
+              assistant: text,
+              visibility: "shared",
+            });
           }
         } catch (err) {
           console.error("[manibot] onFinish Firestore write failed:", err);

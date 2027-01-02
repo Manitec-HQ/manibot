@@ -4,6 +4,9 @@
  * Reads recent shared continuity from other aspects and records Mani's own
  * exchanges. Both functions are best-effort: Firestore problems never break a
  * chat turn.
+ *
+ * Writes default to local. Only owner chats in app/api/chat/route.ts pass
+ * visibility: "shared" to copy the exchange to one-continuity.
  */
 import { FieldValue } from "firebase-admin/firestore";
 import { getFirebaseAdmin } from "@/lib/firebase-admin";
@@ -13,6 +16,7 @@ import {
   rememberExchange,
   type OneDb,
   type OneFieldValues,
+  type OneVisibility,
 } from "@/lib/one-bridge";
 
 function bridge(): { db: OneDb; fieldValues: OneFieldValues } | null {
@@ -49,6 +53,7 @@ export async function recordManiExchange(input: {
   user: string;
   assistant: string;
   mode?: string;
+  visibility?: OneVisibility;
 }): Promise<void> {
   const b = bridge();
   if (!b) return;
@@ -60,7 +65,7 @@ export async function recordManiExchange(input: {
       assistant: input.assistant,
       sessionId: input.sessionId,
       mode: input.mode ?? "chat",
-      visibility: "shared",
+      visibility: input.visibility ?? "local",
     });
   } catch (err) {
     console.warn("[manibot] one-bridge write failed:", err);

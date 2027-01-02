@@ -70,6 +70,8 @@ The example environment file may lag implementation. Configure these variables a
 # Chat generation and shared-password login
 GROQ_API_KEY=
 GATE_PASSWORD=
+# Optional: separate owner password for shared ONE continuity
+MANIBOT_OWNER_PASSWORD=
 
 # Required for Firestore session persistence
 FIREBASE_ADMIN_PROJECT_ID=
@@ -106,6 +108,10 @@ The system-prompt file is read on the server. On Vercel, deploy the changed file
 ## Authentication boundary
 
 `middleware.ts` uses a shared-password cookie gate, with exclusions for login and selected assets. It is not individual-user authentication, role-based authorization, or per-user session isolation. Do not treat it as a complete multi-user security model.
+
+## Shared ONE continuity
+
+ManiBot reads and writes shared ONE continuity (`one-continuity/{YYYY-MM-DD}`) only for Joe's own chats. Log in with `MANIBOT_OWNER_PASSWORD`, a second password that must differ from `GATE_PASSWORD`. The chat route checks the auth cookie against that owner password. Only owner chats get the shared continuity block and write to `one-continuity` and `one-archive`. All other chats stay local in `manibot_sessions` and never see the shared block. If `MANIBOT_OWNER_PASSWORD` is missing or equals `GATE_PASSWORD`, nobody is owner and every chat stays local. A login with the shared gate password is not an owner login; log out and log in again with the owner password to record shared continuity.
 
 ## FleetRegistry
 
